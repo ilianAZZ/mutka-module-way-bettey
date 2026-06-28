@@ -1,0 +1,11 @@
+{
+  "projects": [
+    "cloud-status/index.js",
+    "dir-stats/index.js",
+    "event-monitor/index.js",
+    "folder-inspector/index.js",
+    "image-dimensions/index.js",
+    "sqlite-browser/index.js",
+    "webdav/index.js"
+  ]
+}
