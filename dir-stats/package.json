@@ -1,0 +1,15 @@
+{
+  "name": "@mutka-module/dir-stats",
+  "version": "1.0.0",
+  "description": "Count files and folders in the current directory.",
+  "type": "module",
+  "private": true,
+  "mutka": {
+    "id": "com.dir-stats"
+  },
+  "scripts": {
+    "build": "tsup src/index.ts --format esm --platform browser --target es2020",
+    "dev": "tsup src/index.ts --format esm --platform browser --target es2020 --watch",
+    "typecheck": "tsc --noEmit"
+  }
+}

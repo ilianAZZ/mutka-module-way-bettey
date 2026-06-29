@@ -1,3 +1,6 @@
+import { defineModule } from "@mutka-explorer/module";
+import type { UINode, UIListItem } from "@mutka-explorer/module";
+
 // EXAMPLE / DEV MODULE — a live event bus monitor. Untrusted, runs ISOLATED in a
 // Web Worker. It subscribes to every event a sandboxed module is *allowed* to see
 // (the host's SUBSCRIBABLE_EVENTS whitelist — see core/sandbox/eventWhitelist.ts)
@@ -14,11 +17,24 @@
 // watch one of those too, add it to SUBSCRIBABLE_EVENTS in the core — that widens
 // the trust surface on purpose, so it's a deliberate edit, not something a module
 // can grant itself.
-export default {
+
+/** One recorded event in the ring buffer. */
+interface Entry {
+  seq: number;
+  event: string;
+  summary: string;
+  time: string;
+  notifyOnly: boolean;
+}
+
+export default defineModule({
   id: "com.event-monitor",
   name: "Event Monitor",
   version: "1.0.0",
-  description: "Live-streams every subscribable bus event to a side panel and the console.",
+  description: "Live-stream every subscribable bus event to a side panel and the console.",
+  icon: "data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%2024%2024'%3E%3Crect%20width%3D'24'%20height%3D'24'%20rx%3D'6'%20fill%3D'%238b5cf6'%2F%3E%3Ccircle%20cx%3D'12'%20cy%3D'15'%20r%3D'1.8'%20fill%3D'%23fff'%2F%3E%3Cpath%20d%3D'M8.8%2015a3.2%203.2%200%200%201%206.4%200M6.5%2015a5.5%205.5%200%200%201%2011%200'%20stroke%3D'%23fff'%20stroke-width%3D'1.4'%20fill%3D'none'%20stroke-linecap%3D'round'%2F%3E%3C%2Fsvg%3E",
+  author: { name: "Ilian", github: "ilianAZZ" },
+  tags: ["dev", "events", "debug"],
   permissions: ["ui"],
   panels: [
     { id: "log", title: "Event Monitor", icon: "📡", side: "right", defaultWidth: 320 },
@@ -63,13 +79,13 @@ export default {
     const EVENTS = [...FULL_EVENTS, ...NOTIFY_ONLY_EVENTS];
 
     const MAX_ROWS = 60; // ring buffer — newest first
-    const entries = [];  // { seq, event, summary, time }
+    const entries: Entry[] = [];
     let seq = 0;
 
     // A compact, injection-safe one-line view of a payload. Never rendered as
     // markup (the host draws every node natively), but we still keep it short so
     // the list stays readable.
-    function summarize(payload) {
+    function summarize(payload: unknown): string {
       if (payload === undefined || payload === null) return "—";
       try {
         if (typeof payload !== "object") return String(payload);
@@ -82,15 +98,15 @@ export default {
       }
     }
 
-    function clockLabel() {
+    function clockLabel(): string {
       // Date is available in a worker; format HH:MM:SS for the row detail.
       const d = new Date();
-      const p = (n) => String(n).padStart(2, "0");
+      const p = (n: number): string => String(n).padStart(2, "0");
       return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
     }
 
-    function panelTree() {
-      const header = {
+    function panelTree(): UINode {
+      const header: UINode = {
         type: "hstack",
         align: "center",
         gap: 8,
@@ -114,7 +130,7 @@ export default {
         };
       }
 
-      const items = entries.map((e) => ({
+      const items: UIListItem[] = entries.map((e) => ({
         id: String(e.seq),
         label: e.event,
         detail: `${e.time} · ${e.summary}`,
@@ -134,11 +150,11 @@ export default {
       };
     }
 
-    function render() {
+    function render(): void {
       host.ui.render("log", panelTree());
     }
 
-    function record(event, payload) {
+    function record(event: string, payload: unknown): void {
       seq += 1;
       const notifyOnly = NOTIFY_ONLY.has(event);
       // Notify-only events arrive with payload === undefined by design; label
@@ -165,4 +181,4 @@ export default {
     // event arrives. (app:ready will also fire through the loop above.)
     render();
   },
-};
+});

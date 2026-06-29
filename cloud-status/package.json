@@ -1,0 +1,15 @@
+{
+  "name": "@mutka-module/cloud-status",
+  "version": "1.0.0",
+  "description": "A column showing whether each file is materialized on this Mac or still cloud-only.",
+  "type": "module",
+  "private": true,
+  "mutka": {
+    "id": "com.cloud-status"
+  },
+  "scripts": {
+    "build": "tsup src/index.ts --format esm --platform browser --target es2020",
+    "dev": "tsup src/index.ts --format esm --platform browser --target es2020 --watch",
+    "typecheck": "tsc --noEmit"
+  }
+}

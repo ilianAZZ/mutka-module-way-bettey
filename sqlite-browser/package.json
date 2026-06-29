@@ -1,0 +1,15 @@
+{
+  "name": "@mutka-module/sqlite-browser",
+  "version": "1.0.0",
+  "description": "Browse a .sqlite/.db file's tables and rows in the right pane.",
+  "type": "module",
+  "private": true,
+  "mutka": {
+    "id": "com.sqlite-browser"
+  },
+  "scripts": {
+    "build": "tsup src/index.ts --format esm --platform browser --target es2020",
+    "dev": "tsup src/index.ts --format esm --platform browser --target es2020 --watch",
+    "typecheck": "tsc --noEmit"
+  }
+}

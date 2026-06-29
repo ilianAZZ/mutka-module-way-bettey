@@ -1,0 +1,36 @@
+{
+  "name": "mutka-module-way-bettey",
+  "version": "1.0.0",
+  "description": "A multi-module repository of TypeScript Mutka modules, discovered by Mutka's built-in GitHub source.",
+  "type": "module",
+  "private": true,
+  "author": {
+    "name": "Ilian",
+    "url": "https://github.com/ilianAZZ"
+  },
+  "license": "MIT",
+  "homepage": "https://github.com/ilianAZZ/mutka-module-way-bettey",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ilianAZZ/mutka-module-way-bettey.git"
+  },
+  "workspaces": [
+    "cloud-status",
+    "dir-stats",
+    "event-monitor",
+    "folder-inspector",
+    "image-dimensions",
+    "sqlite-browser",
+    "webdav"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "dev": "npm run dev --workspace"
+  },
+  "devDependencies": {
+    "@mutka-explorer/module": "^1.0.0",
+    "tsup": "^8.0.0",
+    "typescript": "^5.5.0"
+  }
+}

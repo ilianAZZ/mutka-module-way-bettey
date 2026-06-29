@@ -1,3 +1,6 @@
+import { defineModule } from "@mutka-explorer/module";
+import type { UINode, UIListItem } from "@mutka-explorer/module";
+
 // SQLite Browser — a community module that turns the file explorer into a tiny
 // database browser. Double-click a .sqlite / .db file and it opens in a right-pane
 // panel: list of tables → click one → its rows → click a row → a modal with every
@@ -18,16 +21,29 @@
 //   • table b-trees only (no index scans); INTEGER PRIMARY KEY alias columns read
 //     back as NULL (the value lives in the rowid, which a viewer doesn't surface).
 //
-// Untrusted, runs ISOLATED in a Web Worker. Imports nothing.
+// Untrusted, runs ISOLATED in a Web Worker. Imports only types.
 
 const PANEL = "browser";
 const ROW_LIMIT = 200;
+
+/** A decoded SQLite cell value. */
+type SqlValue = number | bigint | string | null;
+/** A decoded row — one SqlValue per column. */
+type Row = SqlValue[];
+
+/** A parsed SQLite file handle: the bytes plus page geometry. */
+interface Db {
+  file: Uint8Array;
+  view: DataView;
+  pageSize: number;
+  usable: number;
+}
 
 // ── SQLite on-disk format decoder ───────────────────────────────────────────
 // Format reference: https://www.sqlite.org/fileformat2.html
 
 /** Read a big-endian base-128 varint at `off`. Returns [value (Number), byteLen]. */
-function readVarint(view, off) {
+function readVarint(view: DataView, off: number): [number, number] {
   let result = 0n;
   for (let i = 0; i < 8; i++) {
     const byte = view.getUint8(off + i);
@@ -40,7 +56,7 @@ function readVarint(view, off) {
 }
 
 /** Decode one value of the given serial type at `off`. Returns [value, byteLen]. */
-function readValue(view, off, serial) {
+function readValue(view: DataView, off: number, serial: number): [SqlValue, number] {
   if (serial === 0) return [null, 0];           // NULL
   if (serial === 1) return [view.getInt8(off), 1];
   if (serial === 2) return [view.getInt16(off, false), 2];
@@ -75,18 +91,18 @@ function readValue(view, off, serial) {
 }
 
 /** Decode a record (header of serial types + the values) into an array of cells. */
-function decodeRecord(payload) {
+function decodeRecord(payload: Uint8Array): Row {
   const view = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
-  let [headerLen, n] = readVarint(view, 0);
+  const [headerLen, n] = readVarint(view, 0);
   let p = n;
-  const serials = [];
+  const serials: number[] = [];
   while (p < headerLen) {
     const [serial, m] = readVarint(view, p);
     serials.push(serial);
     p += m;
   }
   let dataPos = headerLen;
-  const values = [];
+  const values: Row = [];
   for (const serial of serials) {
     const [val, size] = readValue(view, dataPos, serial);
     values.push(val);
@@ -96,7 +112,7 @@ function decodeRecord(payload) {
 }
 
 /** Read a cell payload that may spill onto overflow pages; returns the full bytes. */
-function readPayload(file, view, off, payloadLen, db) {
+function readPayload(file: Uint8Array, view: DataView, off: number, payloadLen: number, db: Db): Uint8Array {
   const { usable, pageSize } = db;
   const X = usable - 35; // max payload kept on a table-leaf page without overflow
   if (payloadLen <= X) return file.subarray(off, off + payloadLen);
@@ -121,7 +137,7 @@ function readPayload(file, view, off, payloadLen, db) {
 }
 
 /** Walk a table b-tree rooted at `pageNum`, pushing decoded records into `out`. */
-function walkTable(db, pageNum, out, limit) {
+function walkTable(db: Db, pageNum: number, out: Row[], limit: number): void {
   if (out.length >= limit) return;
   const { file, view, pageSize } = db;
   const base = (pageNum - 1) * pageSize;
@@ -151,7 +167,7 @@ function walkTable(db, pageNum, out, limit) {
 }
 
 /** Validate the header and read the page geometry. Returns a db handle. */
-function openSqlite(file) {
+function openSqlite(file: Uint8Array): Db {
   const MAGIC = "SQLite format 3\0";
   for (let i = 0; i < MAGIC.length; i++) {
     if (file[i] !== MAGIC.charCodeAt(i)) throw new Error("Not a SQLite database file");
@@ -164,12 +180,12 @@ function openSqlite(file) {
 }
 
 /** Pull column names out of a CREATE TABLE statement (best-effort). */
-function parseColumns(sql) {
+function parseColumns(sql: string): string[] {
   if (!sql) return [];
   const open = sql.indexOf("(");
   const close = sql.lastIndexOf(")");
   if (open < 0 || close <= open) return [];
-  const cols = [];
+  const cols: string[] = [];
   for (const part of splitTopLevel(sql.slice(open + 1, close))) {
     const t = part.trim();
     if (!t || /^(PRIMARY|UNIQUE|CHECK|FOREIGN|CONSTRAINT)\b/i.test(t)) continue;
@@ -184,9 +200,9 @@ function parseColumns(sql) {
 }
 
 /** Split on top-level commas, ignoring commas inside quotes or parentheses. */
-function splitTopLevel(s) {
-  const out = [];
-  let depth = 0, cur = "", quote = null;
+function splitTopLevel(s: string): string[] {
+  const out: string[] = [];
+  let depth = 0, cur = "", quote: string | null = null;
   for (const c of s) {
     if (quote) { cur += c; if (c === quote) quote = null; continue; }
     if (c === '"' || c === "'" || c === "`") { quote = c; cur += c; continue; }
@@ -202,30 +218,56 @@ function splitTopLevel(s) {
 // ── Module ──────────────────────────────────────────────────────────────────
 
 /** Last path segment, no extension — a friendly DB name. */
-function dbNameOf(path) {
+function dbNameOf(path: string): string {
   const base = path.replace(/\/+$/, "").split("/").pop() || path;
   return base.replace(/\.(sqlite3?|db)$/i, "");
 }
 
-function cell(v) {
+function cell(v: SqlValue): string {
   return v === null || v === undefined ? "∅" : String(v);
 }
 
-export default {
+/** Per-table metadata pulled from sqlite_master. */
+interface TableMeta {
+  rootpage: number;
+  sql: string;
+}
+
+/** The browser's view state. */
+interface BrowserState {
+  path: string | null;
+  name: string;
+  view: "tables" | "rows";
+  tables: string[];
+  meta: Record<string, TableMeta>;
+  db: Db | null;
+  table: string | null;
+  columns: string[];
+  rows: Row[];
+  error: string;
+}
+
+export default defineModule({
   id: "com.sqlite-browser",
   name: "SQLite Browser",
   version: "1.0.0",
   description: "Browse a .sqlite/.db file's tables and rows in the right pane.",
+  icon: "data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%2024%2024'%3E%3Crect%20width%3D'24'%20height%3D'24'%20rx%3D'6'%20fill%3D'%23e0883a'%2F%3E%3Cellipse%20cx%3D'12'%20cy%3D'7'%20rx%3D'6'%20ry%3D'2.3'%20fill%3D'%23fff'%2F%3E%3Cpath%20d%3D'M6%207v10c0%201.3%202.7%202.3%206%202.3s6-1%206-2.3V7'%20stroke%3D'%23fff'%20stroke-width%3D'1.5'%20fill%3D'none'%2F%3E%3Cpath%20d%3D'M6%2012c0%201.3%202.7%202.3%206%202.3s6-1%206-2.3'%20stroke%3D'%23fff'%20stroke-width%3D'1.5'%20fill%3D'none'%2F%3E%3C%2Fsvg%3E",
+  author: { name: "Ilian", github: "ilianAZZ" },
+  tags: ["database", "sqlite", "viewer"],
   permissions: ["fs:read", "ui"],
   panels: [{ id: PANEL, title: "SQL", icon: "terminal", side: "right", defaultWidth: 320 }],
   openHandlers: [
     { id: "com.sqlite-browser.open", priority: 10, match: { extensions: ["sqlite", "sqlite3", "db"] }, handler: "openDb" },
   ],
   setup(host) {
-    const state = { path: null, name: "", view: "tables", tables: [], meta: {}, db: null, table: null, columns: [], rows: [], error: "" };
+    const state: BrowserState = {
+      path: null, name: "", view: "tables", tables: [], meta: {},
+      db: null, table: null, columns: [], rows: [], error: "",
+    };
 
     // ── Render the panel for the current state ────────────────────────────────
-    function render() {
+    function render(): void {
       if (!state.path) {
         host.ui.render(PANEL, {
           type: "vstack", gap: 8, children: [
@@ -247,37 +289,43 @@ export default {
         return;
       }
       if (state.view === "tables") {
-        const items = state.tables.map((t) => ({ id: t, label: t, icon: "package", action: "open-table", value: t }));
+        const items: UIListItem[] = state.tables.map((t) => ({ id: t, label: t, icon: "package", action: "open-table", value: t }));
+        const body: UINode = items.length
+          ? { type: "list", items }
+          : { type: "text", text: "No tables.", muted: true, size: "sm" };
         host.ui.render(PANEL, {
           type: "vstack", gap: 8, children: [
             { type: "text", text: state.name, weight: "bold" },
             { type: "text", text: `${state.tables.length} tables`, muted: true, size: "sm" },
             { type: "divider" },
-            ...(items.length ? [{ type: "list", items }] : [{ type: "text", text: "No tables.", muted: true, size: "sm" }]),
+            body,
           ],
         });
         return;
       }
       // Rows view.
-      const items = state.rows.map((row, i) => ({
+      const items: UIListItem[] = state.rows.map((row, i) => ({
         id: String(i),
         label: row.slice(0, 3).map(cell).join("  ·  ") || "(empty row)",
         action: "open-row",
         value: i,
       }));
+      const body: UINode = items.length
+        ? { type: "list", items }
+        : { type: "text", text: "No rows.", muted: true, size: "sm" };
       host.ui.render(PANEL, {
         type: "vstack", gap: 8, children: [
           { type: "button", label: "← Tables", action: "back" },
-          { type: "text", text: state.table, weight: "bold" },
+          { type: "text", text: state.table ?? "", weight: "bold" },
           { type: "text", text: `${state.rows.length} rows (max ${ROW_LIMIT}) · ${state.columns.join(", ")}`, muted: true, size: "sm" },
           { type: "divider" },
-          ...(items.length ? [{ type: "list", items }] : [{ type: "text", text: "No rows.", muted: true, size: "sm" }]),
+          body,
         ],
       });
     }
 
     // ── Actions ───────────────────────────────────────────────────────────────
-    async function openDb(path) {
+    async function openDb(path: string): Promise<void> {
       state.path = path;
       state.name = dbNameOf(path);
       state.view = "tables";
@@ -289,10 +337,10 @@ export default {
         const db = openSqlite(file);
         state.db = db;
         // sqlite_master lives in the page-1 table b-tree: (type, name, tbl_name, rootpage, sql).
-        const schema = [];
+        const schema: Row[] = [];
         walkTable(db, 1, schema, Infinity);
         state.meta = {};
-        const tables = [];
+        const tables: string[] = [];
         for (const [type, name, , rootpage, sql] of schema) {
           if (type === "table" && typeof name === "string" && !name.startsWith("sqlite_")) {
             tables.push(name);
@@ -301,18 +349,19 @@ export default {
         }
         state.tables = tables.sort();
       } catch (err) {
-        state.error = `Could not read database: ${String((err && err.message) || err)}`;
+        state.error = `Could not read database: ${errMessage(err)}`;
         state.tables = [];
       }
       render();
     }
 
-    function openTable(name) {
+    function openTable(name: string): void {
       state.error = "";
       try {
+        if (!state.db) throw new Error("No database open");
         const meta = state.meta[name];
         if (!meta) throw new Error("Unknown table");
-        const rows = [];
+        const rows: Row[] = [];
         walkTable(state.db, meta.rootpage, rows, ROW_LIMIT);
         const width = rows.reduce((m, r) => Math.max(m, r.length), 0);
         let columns = parseColumns(meta.sql);
@@ -323,19 +372,19 @@ export default {
         state.rows = rows;
         state.view = "rows";
       } catch (err) {
-        state.error = `Read failed: ${String((err && err.message) || err)}`;
+        state.error = `Read failed: ${errMessage(err)}`;
       }
       render();
     }
 
-    function openRow(index) {
+    function openRow(index: number): void {
       const row = state.rows[index];
       if (!row) return;
       host.ui.modal({
         type: "vstack", gap: 8, children: [
           { type: "text", text: `${state.table} · row ${index + 1}`, weight: "bold", size: "lg" },
           { type: "divider" },
-          ...state.columns.map((col, i) => ({ type: "row", label: col, value: cell(row[i]) })),
+          ...state.columns.map((col, i): UINode => ({ type: "row", label: col, value: cell(row[i]) })),
           { type: "divider" },
           { type: "button", label: "Close", action: "close-modal", variant: "primary" },
         ],
@@ -351,4 +400,9 @@ export default {
     host.events.on("app:ready", render);
     render();
   },
-};
+});
+
+/** Pull a readable message off an unknown thrown value. */
+function errMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}

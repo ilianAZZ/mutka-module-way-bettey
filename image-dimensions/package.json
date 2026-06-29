@@ -1,0 +1,15 @@
+{
+  "name": "@mutka-module/image-dimensions",
+  "version": "1.0.0",
+  "description": "A column reporting each image's pixel size, read from its header bytes.",
+  "type": "module",
+  "private": true,
+  "mutka": {
+    "id": "com.image-dimensions"
+  },
+  "scripts": {
+    "build": "tsup src/index.ts --format esm --platform browser --target es2020",
+    "dev": "tsup src/index.ts --format esm --platform browser --target es2020 --watch",
+    "typecheck": "tsc --noEmit"
+  }
+}

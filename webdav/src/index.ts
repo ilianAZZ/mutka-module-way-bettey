@@ -1,3 +1,6 @@
+import { defineModule } from "@mutka-explorer/module";
+import type { FileItem, NetResponse, SidebarItem, UINode } from "@mutka-explorer/module";
+
 // WebDAV — a REAL community module. Untrusted, runs ISOLATED in a Web Worker.
 //
 // It used to be a built-in because it parsed PROPFIND XML with DOMParser, which
@@ -27,28 +30,57 @@ const PROPFIND_BODY =
   `<d:getlastmodified/><d:getcontentlength/><d:resourcetype/>` +
   `</d:prop></d:propfind>`;
 
-function basename(path) {
+/** A configured WebDAV server account (passwords live in the Keychain, not here). */
+interface Account {
+  id: string;
+  name: string;
+  url: string;
+  username: string;
+}
+
+/** A split virtual path: which account, and the sub-path within it. */
+interface ParsedPath {
+  accountId: string;
+  sub: string;
+}
+
+/** Resolved credentials for a request. */
+interface Creds {
+  base: string;
+  username: string;
+  password: string;
+}
+
+/** The form values the account editor collects. */
+interface AccountForm {
+  name?: string;
+  url?: string;
+  username?: string;
+  password?: string;
+}
+
+function basename(path: string): string {
   const trimmed = path.replace(/\/+$/, "");
   return trimmed.slice(trimmed.lastIndexOf("/") + 1) || "/";
 }
 
-function extensionOf(name, isDir) {
+function extensionOf(name: string, isDir: boolean): string | undefined {
   if (isDir) return undefined;
   const dot = name.lastIndexOf(".");
   return dot > 0 ? name.slice(dot + 1).toLowerCase() : undefined;
 }
 
 /** Percent-encode each path segment (keeps the slashes). */
-function encodePath(p) {
+function encodePath(p: string): string {
   return p.split("/").map(encodeURIComponent).join("/");
 }
 
-function safeDecode(s) {
+function safeDecode(s: string): string {
   try { return decodeURIComponent(s); } catch { return s; }
 }
 
 /** Split a virtual path "webdav:<accountId>/sub" into its parts. */
-function parsePath(path) {
+function parsePath(path: string): ParsedPath {
   const raw = path.slice(`${SCHEME}:`.length);
   const slash = raw.indexOf("/");
   if (slash === -1) return { accountId: raw, sub: "/" };
@@ -60,59 +92,66 @@ function parsePath(path) {
 // any prefix ("d:", "D:", none) is accepted. We only need <response> blocks plus
 // <href>, <getcontentlength>, <getlastmodified> and the presence of <collection>.
 
-function unescapeXml(s) {
+function unescapeXml(s: string): string {
   return s
     .replace(/&lt;/g, "<").replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#39;/g, "'")
     .replace(/&amp;/g, "&"); // must be last
 }
 
-function firstTag(block, name) {
+function firstTag(block: string, name: string): string {
   const m = block.match(new RegExp(`<(?:[\\w-]+:)?${name}(?:\\s[^>]*)?>([\\s\\S]*?)</(?:[\\w-]+:)?${name}>`, "i"));
   return m ? unescapeXml(m[1].trim()) : "";
 }
 
-function hasTag(block, name) {
+function hasTag(block: string, name: string): boolean {
   return new RegExp(`<(?:[\\w-]+:)?${name}(?:[\\s/>])`, "i").test(block);
 }
 
-function splitResponses(xml) {
-  const out = [];
+function splitResponses(xml: string): string[] {
+  const out: string[] = [];
   const re = /<(?:[\w-]+:)?response(?:\s[^>]*)?>[\s\S]*?<\/(?:[\w-]+:)?response>/gi;
-  let m;
+  let m: RegExpExecArray | null;
   while ((m = re.exec(xml)) !== null) out.push(m[0]);
   return out;
 }
 
-export default {
+export default defineModule({
   id: "com.webdav",
   name: "WebDAV",
   version: "1.0.0",
   description: "Browse and edit WebDAV servers (Nextcloud, ownCloud, …) — multiple accounts.",
+  icon: "data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%2024%2024'%3E%3Crect%20width%3D'24'%20height%3D'24'%20rx%3D'6'%20fill%3D'%2364748b'%2F%3E%3Ccircle%20cx%3D'12'%20cy%3D'12'%20r%3D'6.5'%20stroke%3D'%23fff'%20stroke-width%3D'1.5'%20fill%3D'none'%2F%3E%3Cpath%20d%3D'M5.5%2012h13M12%205.5c2%202.2%202%2010.8%200%2013M12%205.5c-2%202.2-2%2010.8%200%2013'%20stroke%3D'%23fff'%20stroke-width%3D'1.3'%20fill%3D'none'%2F%3E%3C%2Fsvg%3E",
+  author: { name: "Ilian", github: "ilianAZZ" },
+  tags: ["network", "cloud", "filesystem"],
   permissions: ["network:public", "network:local", "storage", "secrets", "fs:read", "fs:temp", "ui"],
   fileSystemProviders: [SCHEME],
   settingsSections: [{ id: SETTINGS_SURFACE, title: "WebDAV Accounts" }],
   setup(host) {
     // undefined → account list; null → adding; string → editing that account id.
-    let editing = undefined;
+    let editing: string | null | undefined = undefined;
 
-    const accounts = async () => {
+    const accounts = async (): Promise<Account[]> => {
       const raw = await host.config.get(ACCOUNTS_KEY);
-      try { return raw ? JSON.parse(raw) : []; } catch { return []; }
+      try { return raw ? (JSON.parse(raw) as Account[]) : []; } catch { return []; }
     };
 
-    const credsFor = async (accountId) => {
+    const credsFor = async (accountId: string): Promise<Creds> => {
       const account = (await accounts()).find((a) => a.id === accountId);
       if (!account) throw new Error("Unknown WebDAV account — re-add it in Settings → WebDAV.");
       const password = (await host.secrets.get(accountId)) ?? "";
       return { base: account.url.replace(/\/+$/, ""), username: account.username, password };
     };
 
-    const auth = (username, password) =>
+    const auth = (username: string, password: string): Record<string, string> =>
       username ? { Authorization: `Basic ${btoa(`${username}:${password}`)}` } : {};
 
     // A WebDAV request for a virtual path. Resolves the account, encodes the path.
-    const dav = async (path, method, init = {}) => {
+    const dav = async (
+      path: string,
+      method: string,
+      init: { headers?: Record<string, string>; body?: string | Uint8Array } = {},
+    ): Promise<{ res: NetResponse; base: string; accountId: string }> => {
       const { accountId, sub } = parsePath(path);
       const { base, username, password } = await credsFor(accountId);
       const res = await host.net.request({
@@ -127,8 +166,8 @@ export default {
     };
 
     // ── Left sidebar: one entry per account ───────────────────────────────────
-    const renderSidebar = async () => {
-      const items = (await accounts()).map((a) => ({
+    const renderSidebar = async (): Promise<void> => {
+      const items: SidebarItem[] = (await accounts()).map((a) => ({
         id: ITEM_PREFIX + a.id,
         label: a.name || a.username || "WebDAV",
         icon: "cloud",
@@ -140,7 +179,7 @@ export default {
     };
 
     // ── Settings section: account management (declarative, no React) ──────────
-    const accountFormTree = (draft) => ({
+    const accountFormTree = (draft: Partial<Account>): UINode => ({
       type: "vstack",
       gap: 10,
       children: [
@@ -170,14 +209,14 @@ export default {
       ],
     });
 
-    const renderSettings = async () => {
+    const renderSettings = async (): Promise<void> => {
       const list = await accounts();
       if (editing !== undefined) {
         const acc = editing ? list.find((a) => a.id === editing) : null;
-        host.ui.render(SETTINGS_SURFACE, accountFormTree(acc || { id: null }));
+        host.ui.render(SETTINGS_SURFACE, accountFormTree(acc ?? {}));
         return;
       }
-      const children = [
+      const children: UINode[] = [
         { type: "button", label: "Add account", action: "wd.add", variant: "primary", icon: "cloud" },
         { type: "divider" },
       ];
@@ -201,13 +240,13 @@ export default {
       host.ui.render(SETTINGS_SURFACE, { type: "vstack", gap: 8, children });
     };
 
-    const refreshUI = async () => { await renderSidebar(); await renderSettings(); };
+    const refreshUI = async (): Promise<void> => { await renderSidebar(); await renderSettings(); };
 
-    const saveAccount = async (values) => {
+    const saveAccount = async (values: AccountForm): Promise<void> => {
       const url = String(values.url || "").trim();
       if (!url) return;
       const id = editing || crypto.randomUUID();
-      const account = {
+      const account: Account = {
         id,
         name: String(values.name || "").trim() || String(values.username || "").trim() || "WebDAV",
         url,
@@ -219,7 +258,7 @@ export default {
       if (values.password) await host.secrets.set(id, String(values.password));
     };
 
-    const removeAccount = async (accountId) => {
+    const removeAccount = async (accountId: string): Promise<void> => {
       const remaining = (await accounts()).filter((a) => a.id !== accountId);
       await host.config.set(ACCOUNTS_KEY, JSON.stringify(remaining));
       await host.secrets.delete(accountId);
@@ -234,20 +273,20 @@ export default {
       await refreshUI();
     });
     host.onUIEvent("wd.save", async (values) => {
-      await saveAccount(values || {});
+      await saveAccount((values ?? {}) as AccountForm);
       editing = undefined;
       await refreshUI();
     });
 
     host.events.on("sidebar:item-remove", (payload) => {
-      const { id } = payload;
+      const id = (payload as { id?: string } | null)?.id;
       if (id && id.startsWith(ITEM_PREFIX)) {
         void removeAccount(id.slice(ITEM_PREFIX.length)).then(refreshUI);
       }
     });
 
     // ── Read ──────────────────────────────────────────────────────────────────
-    host.onList(SCHEME, async (path) => {
+    host.onList(SCHEME, async (path): Promise<FileItem[]> => {
       const { accountId, sub } = parsePath(path);
       const { res, base } = await dav(path, "PROPFIND", {
         body: PROPFIND_BODY,
@@ -256,7 +295,7 @@ export default {
 
       const prefix = new URL(base).pathname.replace(/\/+$/, "");
       const requested = sub.replace(/\/+$/, "");
-      const items = [];
+      const items: FileItem[] = [];
 
       for (const block of splitResponses(res.body)) {
         const hrefRaw = firstTag(block, "href");
@@ -286,8 +325,8 @@ export default {
     });
 
     host.onOpenFile(SCHEME, async (path) => {
-      const { sub } = parsePath(path);
-      const { base, username, password } = await credsFor(parsePath(path).accountId);
+      const { accountId, sub } = parsePath(path);
+      const { base, username, password } = await credsFor(accountId);
       // Fetch over the network (network), stage the bytes in a temp file (fs:temp),
       // then open it (fs:read) — one permission per step, no hidden disk write.
       const res = await host.net.request({
@@ -314,7 +353,7 @@ export default {
 
     // Copy/move INTO a WebDAV folder. Local sources are read (fs:read) and PUT as
     // the request body; same-account remote sources use WebDAV COPY/MOVE.
-    const transfer = async (sources, destDir, mode) => {
+    const transfer = async (sources: string[], destDir: string, mode: "copy" | "move"): Promise<void> => {
       const { accountId, sub: destSub } = parsePath(destDir);
       const { base, username, password } = await credsFor(accountId);
       const headers = auth(username, password);
@@ -345,4 +384,4 @@ export default {
     // Initial render of the sidebar entries + settings section.
     void refreshUI();
   },
-};
+});

@@ -1,0 +1,15 @@
+{
+  "name": "@mutka-module/event-monitor",
+  "version": "1.0.0",
+  "description": "Live-streams every subscribable bus event to a side panel and the console.",
+  "type": "module",
+  "private": true,
+  "mutka": {
+    "id": "com.event-monitor"
+  },
+  "scripts": {
+    "build": "tsup src/index.ts --format esm --platform browser --target es2020",
+    "dev": "tsup src/index.ts --format esm --platform browser --target es2020 --watch",
+    "typecheck": "tsc --noEmit"
+  }
+}

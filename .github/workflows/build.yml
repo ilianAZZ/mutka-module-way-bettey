@@ -1,0 +1,40 @@
+name: build
+
+# Builds every module in this monorepo and commits each module's dist/index.js
+# back, so Mutka's GitHub discovery — which reads this repo's DEFAULT BRANCH (never
+# releases) — always finds a fresh build. You push only TypeScript; CI bundles each
+# src/index.ts to <module>/dist/index.js. `mutka.config.json` points the catalog at
+# those dist files.
+#
+# One-time setup: Settings → Actions → General → Workflow permissions → "Read and
+# write permissions" so the job can commit the rebuilt dist back.
+#
+# Loop-guard: `paths-ignore: **/dist/**` plus the `[skip ci]` commit message stop
+# the bot's own dist commit from re-triggering this workflow.
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**/dist/**"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install --no-audit --no-fund
+      - run: npm run build
+      - name: Commit dist
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f */dist/index.js
+          git diff --staged --quiet && { echo "dist unchanged"; exit 0; }
+          git commit -m "build: rebuild module dist [skip ci]"
+          git push origin HEAD:main

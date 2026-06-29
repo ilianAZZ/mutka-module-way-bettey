@@ -1,0 +1,15 @@
+{
+  "name": "@mutka-module/folder-inspector",
+  "version": "1.0.0",
+  "description": "A declarative right-pane inspector, status widget and form — no React.",
+  "type": "module",
+  "private": true,
+  "mutka": {
+    "id": "com.folder-inspector"
+  },
+  "scripts": {
+    "build": "tsup src/index.ts --format esm --platform browser --target es2020",
+    "dev": "tsup src/index.ts --format esm --platform browser --target es2020 --watch",
+    "typecheck": "tsc --noEmit"
+  }
+}

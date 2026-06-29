@@ -1,0 +1,15 @@
+{
+  "name": "@mutka-module/webdav",
+  "version": "1.0.0",
+  "description": "Browse and edit WebDAV servers (Nextcloud, ownCloud, …) — multiple accounts.",
+  "type": "module",
+  "private": true,
+  "mutka": {
+    "id": "com.webdav"
+  },
+  "scripts": {
+    "build": "tsup src/index.ts --format esm --platform browser --target es2020",
+    "dev": "tsup src/index.ts --format esm --platform browser --target es2020 --watch",
+    "typecheck": "tsc --noEmit"
+  }
+}

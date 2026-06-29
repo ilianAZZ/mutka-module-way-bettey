@@ -1,11 +1,11 @@
 {
   "projects": [
-    "cloud-status/index.js",
-    "dir-stats/index.js",
-    "event-monitor/index.js",
-    "folder-inspector/index.js",
-    "image-dimensions/index.js",
-    "sqlite-browser/index.js",
-    "webdav/index.js"
+    "cloud-status/dist/index.js",
+    "dir-stats/dist/index.js",
+    "event-monitor/dist/index.js",
+    "folder-inspector/dist/index.js",
+    "image-dimensions/dist/index.js",
+    "sqlite-browser/dist/index.js",
+    "webdav/dist/index.js"
   ]
 }
